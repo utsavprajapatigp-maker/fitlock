@@ -33,6 +33,8 @@ jobs:
             unzip -q -o "$f" -d src
           fi
           d=$(dirname "$(find src -name settings.gradle.kts | head -n 1)")
+          if [ -d overrides/files ]; then cp -r overrides/files/. "$d"/; fi
+          if [ -f overrides/patches.py ]; then python3 overrides/patches.py "$d"; fi
           echo "found=true" >> "$GITHUB_OUTPUT"
           echo "dir=$d" >> "$GITHUB_OUTPUT"
 
