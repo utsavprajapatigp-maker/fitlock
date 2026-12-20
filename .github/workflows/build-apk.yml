@@ -18,13 +18,20 @@ jobs:
         id: zip
         shell: bash
         run: |
-          f=$(ls *.zip 2>/dev/null | head -n 1)
-          if [ -z "$f" ]; then
-            echo "No zip uploaded yet - nothing to build."
-            echo "found=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          mkdir -p src
+          if ls parts/p*.b64 >/dev/null 2>&1; then
+            cat parts/p*.b64 | tr -d ' \r' | base64 -d -i > project.txz
+            echo "sha256: $(sha256sum project.txz)"
+            tar -xJf project.txz -C src
+          else
+            f=$(ls *.zip 2>/dev/null | head -n 1)
+            if [ -z "$f" ]; then
+              echo "No project uploaded yet - nothing to build."
+              echo "found=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            unzip -q -o "$f" -d src
           fi
-          unzip -q -o "$f" -d src
           d=$(dirname "$(find src -name settings.gradle.kts | head -n 1)")
           echo "found=true" >> "$GITHUB_OUTPUT"
           echo "dir=$d" >> "$GITHUB_OUTPUT"
