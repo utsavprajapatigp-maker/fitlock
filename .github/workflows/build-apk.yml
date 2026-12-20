@@ -1,0 +1,77 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find and unzip project
+        id: zip
+        shell: bash
+        run: |
+          f=$(ls *.zip 2>/dev/null | head -n 1)
+          if [ -z "$f" ]; then
+            echo "No zip uploaded yet - nothing to build."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          unzip -q -o "$f" -d src
+          d=$(dirname "$(find src -name settings.gradle.kts | head -n 1)")
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "dir=$d" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        if: steps.zip.outputs.found == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.zip.outputs.found == 'true'
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build APK and run unit tests
+        if: steps.zip.outputs.found == 'true'
+        working-directory: ${{ steps.zip.outputs.dir }}
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleDebug testDebugUnitTest --stacktrace --no-daemon 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Rename APK
+        if: steps.zip.outputs.found == 'true'
+        run: cp "${{ steps.zip.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk" FitLock.apk
+
+      - name: Publish release
+        if: steps.zip.outputs.found == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: FitLock build ${{ github.run_number }}
+          body: Open this page on your Android phone, tap FitLock.apk to download, then tap the file to install.
+          files: FitLock.apk
+          make_latest: true
+
+      - name: Save build log on failure
+        if: failure()
+        shell: bash
+        run: |
+          git config user.name "build-bot"
+          git config user.email "build-bot@users.noreply.github.com"
+          tail -c 60000 build.log > /tmp/build-log.txt 2>/dev/null || echo "no log" > /tmp/build-log.txt
+          git checkout --orphan build-logs
+          git rm -rf --cached . > /dev/null
+          cp /tmp/build-log.txt build-log.txt
+          git add build-log.txt
+          git commit -m "Build log for run ${{ github.run_number }}"
+          git push -f origin build-logs
