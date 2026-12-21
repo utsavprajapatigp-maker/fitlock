@@ -48,6 +48,37 @@ PATCHES = [
         '                }\n'
         '                if (Build.VERSION.SDK_INT >= 33) {\n                    PermissionRow("Notifications"',
     ),
+    (
+        "app/src/main/java/com/fitlock/app/data/Prefs.kt",
+        'private val LOCK_ENABLED = booleanPreferencesKey("lock_enabled")',
+        '// v2 key: the lock is ON by default (an old "off" from earlier builds is ignored).\n'
+        '    private val LOCK_ENABLED = booleanPreferencesKey("lock_enabled_v2")',
+    ),
+    (
+        "app/src/main/java/com/fitlock/app/data/Prefs.kt",
+        'lockEnabled = p[LOCK_ENABLED] ?: false,',
+        'lockEnabled = p[LOCK_ENABLED] ?: true,',
+    ),
+    (
+        "app/src/main/java/com/fitlock/app/ui/MainActivity.kt",
+        '    var showDisclosure by remember { mutableStateOf(false) }',
+        '    // First launch: explain Usage access straight away.\n'
+        '    var showDisclosure by remember { mutableStateOf(!perms.usage) }\n'
+        '    var askedOverlay by rememberSaveable { mutableStateOf(false) }\n'
+        '\n'
+        '    // Next step: once Usage access is on, go straight to "Display over other apps".\n'
+        '    LaunchedEffect(perms.usage, perms.overlay) {\n'
+        '        if (perms.usage && !perms.overlay && !askedOverlay) {\n'
+        '            askedOverlay = true\n'
+        '            Permissions.openOverlay(context)\n'
+        '        }\n'
+        '    }\n'
+        '\n'
+        '    // The lock turns on by itself as soon as both permissions are granted.\n'
+        '    LaunchedEffect(perms.allRequired, state?.lockEnabled) {\n'
+        '        if (perms.allRequired && state?.lockEnabled == true) LockService.start(context)\n'
+        '    }',
+    ),
 ]
 
 for rel, old, new in PATCHES:
