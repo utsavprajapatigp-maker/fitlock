@@ -35,6 +35,19 @@ PATCHES = [
         '        android:name="android.hardware.sensor.stepcounter"\n'
         '        android:required="false" />',
     ),
+    (
+        "app/src/main/java/com/fitlock/app/ui/MainActivity.kt",
+        'if (!perms.allRequired || !perms.notifications) {',
+        'if (!perms.allRequired || !perms.notifications || !perms.battery) {',
+    ),
+    (
+        "app/src/main/java/com/fitlock/app/ui/MainActivity.kt",
+        '                if (Build.VERSION.SDK_INT >= 33) {\n                    PermissionRow("Notifications"',
+        '                PermissionRow("Battery: Unrestricted", "Stops the phone from closing the lock", perms.battery) {\n'
+        '                    Permissions.openBattery(context)\n'
+        '                }\n'
+        '                if (Build.VERSION.SDK_INT >= 33) {\n                    PermissionRow("Notifications"',
+    ),
 ]
 
 for rel, old, new in PATCHES:
