@@ -22,7 +22,6 @@ import com.fitlock.app.FitLockApp
 import com.fitlock.app.R
 import com.fitlock.app.data.LockState
 import com.fitlock.app.data.Prefs
-import com.fitlock.app.ui.LockActivity
 import com.fitlock.app.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,10 +50,10 @@ class LockService : Service() {
     @Volatile private var state: LockState? = null
     private lateinit var detector: ForegroundAppDetector
     private lateinit var allowList: AllowList
-    private val anchor by lazy { OverlayAnchor(this) }
+    private val overlay by lazy { LockOverlay(this) { shownFor = null; currentPkg = null } }
+    @Volatile private var shownFor: String? = null
 
-    private var currentPkg: String? = null
-    private var lastLockLaunch = 0L
+    @Volatile private var currentPkg: String? = null
     private var lastNotificationText = ""
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -101,7 +100,7 @@ class LockService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        anchor.hide()
+        hideLock()
         runCatching { unregisterReceiver(screenReceiver) }
         scope.cancel()
         super.onDestroy()
@@ -120,7 +119,7 @@ class LockService : Service() {
     private fun stopMonitor() {
         monitorJob?.cancel()
         monitorJob = null
-        anchor.hide()
+        hideLock()
     }
 
     private suspend fun monitorLoop() {
@@ -133,7 +132,7 @@ class LockService : Service() {
 
             val remaining = s.remainingMs(this)
             if (remaining > 0) {
-                anchor.hide()
+                hideLock()
                 val minutes = ((remaining + 59_999) / 60_000).toInt()
                 updateNotification(getString(R.string.notif_unlocked, minutes))
                 // Sleep until the next minute tick or the end of the unlock. No polling.
@@ -142,36 +141,31 @@ class LockService : Service() {
             }
 
             if (!Settings.canDrawOverlays(this)) {
-                anchor.hide()
+                hideLock()
                 updateNotification(getString(R.string.notif_missing_permission))
                 delay(5_000)
                 continue
             }
 
             updateNotification(getString(R.string.notif_locked))
-            // Android 15+: a background app may open the lock screen only while it shows an overlay.
-            anchor.show()
-            detector.poll()?.let { currentPkg = it }
+            // System UI (notification shade, dialogs) is not "an app being opened": keep the last app.
+            detector.poll()?.takeIf { it !in IGNORED }?.let { currentPkg = it }
             val pkg = currentPkg
-            if (pkg != null && !allowList.isAllowed(pkg, s.extraAllowed)) {
-                launchLock(pkg)
-            }
+            if (pkg != null && !allowList.isAllowed(pkg, s.extraAllowed)) showLock(pkg) else hideLock()
             delay(Config.POLL_INTERVAL_MS)
         }
     }
 
-    private fun launchLock(pkg: String) {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastLockLaunch < 1_500) return
-        lastLockLaunch = now
-        val intent = Intent(this, LockActivity::class.java)
-            .putExtra(LockActivity.EXTRA_PACKAGE, pkg)
-            .addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_NO_ANIMATION
-            )
-        runCatching { startActivity(intent) }
+    private fun showLock(pkg: String) {
+        if (shownFor == pkg) return
+        shownFor = pkg
+        overlay.show(pkg)
+    }
+
+    private fun hideLock() {
+        if (shownFor == null) return
+        shownFor = null
+        overlay.hide()
     }
 
     private fun updateNotification(text: String) {
@@ -203,6 +197,7 @@ class LockService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 42
+        private val IGNORED = setOf("android", "com.android.systemui")
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, LockService::class.java))
